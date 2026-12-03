@@ -1,0 +1,34 @@
+modules:
+  jira:issuePanel:
+    - key: ill-look-into-it-hello-world-issue-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: I'll Look Into It
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  trigger:
+    - key: illi-comment-trigger
+      function: on-comment
+      events:
+        - avi:jira:commented:issue
+        - avi:jira:updated:comment
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: on-comment
+      handler: index.onComment
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+    - storage:app
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/567c5092-c8b8-45e9-8a48-96c05cfa8c12

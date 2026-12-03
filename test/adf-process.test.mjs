@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { adfToText } from '../src/adf.js';
+import { processComment, forDisplay } from '../src/process.js';
+
+const doc = (...paras) => ({ type: 'doc', version: 1, content: paras });
+const p = (...content) => ({ type: 'paragraph', content });
+const t = (text) => ({ type: 'text', text });
+
+test('ADF to text keeps paragraphs and mentions, drops quotes and code', () => {
+  const body = doc(
+    p(t('Thanks '), { type: 'mention', attrs: { text: '@Alana' } }, t('.')),
+    p(t("I'll check the logs today.")),
+    { type: 'blockquote', content: [p(t("I'll fix it"))] },
+    { type: 'codeBlock', content: [t("I'll deploy")] },
+  );
+  const text = adfToText(body);
+  assert.match(text, /Thanks @Alana\./);
+  assert.match(text, /I'll check the logs today\./);
+  assert.doesNotMatch(text, /fix it|deploy/);
+});
+
+function memoryStore() {
+  const m = new Map();
+  return {
+    m,
+    keyFor: (i, c, n) => `promise:${i}:${c}:${n}`,
+    listIssuePromises: async (i) => [...m.values()].filter((v) => v.issueId === i),
+    getPromise: async (id) => m.get(id),
+    savePromise: async (v) => { m.set(v.id, v); },
+  };
+}
+
+const issue = { id: '10009', key: 'PLAT-9' };
+const mitch = { accountId: 'acc-mitch', displayName: 'Mitch Davis' };
+const alana = { accountId: 'acc-alana', displayName: 'Alana Grant' };
+
+test('promise is created, then kept by a follow-up from the same person', async () => {
+  const store = memoryStore();
+  const r1 = await processComment({ issue, store,
+    comment: { id: '1', created: '2026-12-02T10:00:00Z', author: mitch },
+    text: "I'll look into the base url issue by Friday." });
+  assert.equal(r1.created.length, 1);
+  assert.equal(r1.created[0].authorName, 'Mitch Davis');
+
+  // Someone else saying "fixed" does not close Mitch's promise
+  const r2 = await processComment({ issue, store,
+    comment: { id: '2', created: '2026-12-03T10:00:00Z', author: alana },
+    text: 'Fixed the typo in the title.' });
+  assert.equal(r2.kept.length, 0);
+
+  const r3 = await processComment({ issue, store,
+    comment: { id: '3', created: '2026-12-04T09:00:00Z', author: mitch },
+    text: 'Fixed in PR #142, the base url now comes from config.' });
+  assert.equal(r3.kept.length, 1);
+  assert.equal(store.m.get('promise:10009:1:0').status, 'kept');
+});
+
+test('re-processing (backfill or edit) never undoes a manual decision', async () => {
+  const store = memoryStore();
+  const args = { issue, store, comment: { id: '5', created: '2026-12-02T10:00:00Z', author: alana }, text: "On it! I'll send the report tomorrow." };
+  await processComment(args);
+  const ids = [...store.m.keys()];
+  assert.equal(ids.length, 2);
+  store.m.set(ids[0], { ...store.m.get(ids[0]), status: 'dismissed' });
+  await processComment(args);
+  assert.equal(store.m.get(ids[0]).status, 'dismissed');
+  assert.equal(store.m.size, 2);
+});
+
+test('display sorting puts overdue first and kept last', () => {
+  const now = new Date('2026-12-10T00:00:00Z');
+  const list = forDisplay([
+    { id: 'a', status: 'kept', due: '2026-12-01T17:00:00Z' },
+    { id: 'b', status: 'open', due: '2026-12-20T17:00:00Z' },
+    { id: 'c', status: 'open', due: '2026-12-05T17:00:00Z' },
+  ], now);
+  assert.deepEqual(list.map((x) => [x.id, x.displayStatus]), [['c', 'overdue'], ['b', 'open'], ['a', 'kept']]);
+});
