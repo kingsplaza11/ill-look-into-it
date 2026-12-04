@@ -1,0 +1,263 @@
+import React, { useEffect, useState, useCallback } from 'react';
+import ForgeReconciler, {
+  Box,
+  Stack,
+  Inline,
+  Heading,
+  Text,
+  Strong,
+  Em,
+  Lozenge,
+  Button,
+  SectionMessage,
+  Spinner,
+  User,
+  Link,
+  Toggle,
+  Label,
+  Tabs,
+  TabList,
+  Tab,
+  TabPanel,
+  DynamicTable,
+  xcss,
+  useProductContext,
+} from '@forge/react';
+import { invoke } from '@forge/bridge';
+import { STATUS, describeDue } from './shared';
+
+const tileStyle = xcss({
+  backgroundColor: 'color.background.neutral',
+  padding: 'space.200',
+  borderRadius: 'border.radius.200',
+  minWidth: '160px',
+});
+
+const panelStyle = xcss({ paddingTop: 'space.200' });
+
+const StatTile = ({ value, label, appearance }) => (
+  <Box xcss={tileStyle}>
+    <Stack space="space.050">
+      <Heading size="large">{value}</Heading>
+      <Inline space="space.050" alignBlock="center">
+        {appearance ? <Lozenge appearance={appearance}>{label}</Lozenge> : <Text>{label}</Text>}
+      </Inline>
+    </Stack>
+  </Box>
+);
+
+// ---------- Promise tables ----------
+const PROMISE_HEAD = {
+  cells: [
+    { key: 'status', content: 'Status', width: 9 },
+    { key: 'who', content: 'Who', width: 15 },
+    { key: 'promise', content: 'Promise', width: 32 },
+    { key: 'issue', content: 'Issue', width: 9 },
+    { key: 'due', content: 'Due', width: 18 },
+    { key: 'actions', content: '', width: 17 },
+  ],
+};
+
+function promiseRows(list, { viewerTz, onStatus, busy, showWho = true }) {
+  return list.map((p) => {
+    const s = STATUS[p.displayStatus] || STATUS.open;
+    return {
+      key: p.id,
+      cells: [
+        { key: 'status', content: <Lozenge appearance={s.appearance}>{s.label}</Lozenge> },
+        { key: 'who', content: showWho && p.authorId ? <User accountId={p.authorId} /> : <Text>{p.authorName}</Text> },
+        { key: 'promise', content: <Text><Em>“{p.sentence}”</Em></Text> },
+        { key: 'issue', content: <Link href={`/browse/${p.issueKey}`}>{p.issueKey}</Link> },
+        { key: 'due', content: <Text>{describeDue(p, viewerTz)}</Text> },
+        {
+          key: 'actions',
+          content:
+            p.status === 'open' ? (
+              <Inline space="space.050">
+                <Button spacing="compact" appearance="primary" isDisabled={busy} onClick={() => onStatus(p.id, 'kept')}>
+                  Kept
+                </Button>
+                <Button spacing="compact" appearance="subtle" isDisabled={busy} onClick={() => onStatus(p.id, 'dismissed')}>
+                  Not a promise
+                </Button>
+              </Inline>
+            ) : (
+              <Button spacing="compact" appearance="subtle" isDisabled={busy} onClick={() => onStatus(p.id, 'open')}>
+                Reopen
+              </Button>
+            ),
+        },
+      ],
+    };
+  });
+}
+
+const PromiseTable = ({ list, empty, ...rest }) => (
+  <DynamicTable head={PROMISE_HEAD} rows={promiseRows(list, rest)} rowsPerPage={10} emptyView={empty} />
+);
+
+// ---------- Leaderboard ----------
+const LEADER_HEAD = {
+  cells: [
+    { key: 'rank', content: '#', width: 8 },
+    { key: 'who', content: 'Person', width: 32 },
+    { key: 'rate', content: 'Kept rate', width: 15 },
+    { key: 'kept', content: 'Kept', width: 15 },
+    { key: 'overdue', content: 'Overdue', width: 15 },
+    { key: 'made', content: 'Promises made', width: 15 },
+  ],
+};
+
+const leaderRows = (board) =>
+  board.map((e) => ({
+    key: e.accountId,
+    cells: [
+      { key: 'rank', content: <Text><Strong>{e.rank === 1 ? '🏆 1' : e.rank}</Strong></Text> },
+      { key: 'who', content: <User accountId={e.accountId} /> },
+      {
+        key: 'rate',
+        content: (
+          <Lozenge appearance={e.keptRate >= 80 ? 'success' : e.keptRate >= 50 ? 'moved' : 'removed'}>{`${e.keptRate}%`}</Lozenge>
+        ),
+      },
+      { key: 'kept', content: <Text>{e.kept}</Text> },
+      { key: 'overdue', content: <Text>{e.overdue}</Text> },
+      { key: 'made', content: <Text>{e.made}</Text> },
+    ],
+  }));
+
+// ---------- Page ----------
+const App = () => {
+  const context = useProductContext();
+  const viewerTz = context?.timezone || 'UTC';
+  const [ledger, setLedger] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const run = useCallback(async (fn, payload) => {
+    setBusy(true);
+    setError(null);
+    try {
+      setLedger(await invoke(fn, payload));
+    } catch (e) {
+      setError(String(e?.message || e));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    run('getLedger');
+  }, [run]);
+
+  if (!ledger && !error) return <Spinner label="Loading the Promise Ledger" />;
+  if (!ledger) {
+    return (
+      <SectionMessage appearance="error" title="Couldn't load the Promise Ledger">
+        <Text>{error}</Text>
+      </SectionMessage>
+    );
+  }
+
+  const onStatus = (id, status) => run('ledgerSetStatus', { id, status });
+  const tableProps = { viewerTz, onStatus, busy };
+  const { stats, myStats } = ledger;
+
+  return (
+    <Stack space="space.300">
+      <Stack space="space.100">
+        <Text>
+          Every “I'll look into it” across your Jira, tracked until it's done. Promises are found automatically in comments;
+          nobody has to log anything.
+        </Text>
+      </Stack>
+
+      {error && (
+        <SectionMessage appearance="error" title="Something went wrong">
+          <Text>{error}</Text>
+        </SectionMessage>
+      )}
+
+      <Inline space="space.200" shouldWrap>
+        <StatTile value={stats.open} label="Open promises" />
+        <StatTile value={stats.overdue} label="Overdue" appearance={stats.overdue ? 'removed' : 'success'} />
+        <StatTile value={stats.kept} label="Kept" appearance="success" />
+        <StatTile value={stats.keptRate === null ? '–' : `${stats.keptRate}%`} label="Team kept rate" />
+      </Inline>
+
+      <Tabs id="ledger-tabs">
+        <TabList>
+          <Tab>{`My promises (${myStats.open} open)`}</Tab>
+          <Tab>{`Overdue (${stats.overdue})`}</Tab>
+          <Tab>{`Everyone (${stats.open})`}</Tab>
+          <Tab>Leaderboard</Tab>
+        </TabList>
+
+        <TabPanel>
+          <Box xcss={panelStyle}>
+            <Stack space="space.200">
+              <Text>
+                You've made <Strong>{myStats.made}</Strong> promise{myStats.made === 1 ? '' : 's'}: <Strong>{myStats.kept}</Strong> kept,{' '}
+                <Strong>{myStats.overdue}</Strong> overdue
+                {myStats.keptRate === null ? '.' : <>. Kept rate <Strong>{`${myStats.keptRate}%`}</Strong>.</>}
+              </Text>
+              <PromiseTable
+                list={ledger.mine}
+                empty="You haven't made any promises yet. Comment “I'll look into it” on an issue and it shows up here."
+                {...tableProps}
+              />
+            </Stack>
+          </Box>
+        </TabPanel>
+
+        <TabPanel>
+          <Box xcss={panelStyle}>
+            <PromiseTable list={ledger.overdue} empty="Nothing overdue. Every promise is on track. 🎉" {...tableProps} />
+          </Box>
+        </TabPanel>
+
+        <TabPanel>
+          <Box xcss={panelStyle}>
+            <PromiseTable list={ledger.everyone} empty="No open promises right now." {...tableProps} />
+          </Box>
+        </TabPanel>
+
+        <TabPanel>
+          <Box xcss={panelStyle}>
+            <Stack space="space.200">
+              <Inline space="space.100" alignBlock="center">
+                <Toggle id="optin" isChecked={ledger.optedIn} isDisabled={busy} onChange={() => run('setOptIn', { on: !ledger.optedIn })} />
+                <Label labelFor="optin">Show me on the leaderboard</Label>
+              </Inline>
+              <SectionMessage appearance="information">
+                <Text>
+                  The leaderboard is opt-in. It celebrates people who keep their word; it's never used to shame anyone.
+                  {ledger.privateCount > 0
+                    ? ` ${ledger.privateCount} ${ledger.privateCount === 1 ? 'person prefers' : 'people prefer'} to stay private.`
+                    : ''}
+                </Text>
+              </SectionMessage>
+              <DynamicTable
+                head={LEADER_HEAD}
+                rows={leaderRows(ledger.leaderboard)}
+                emptyView="Nobody has joined the leaderboard yet. Flip the switch above to be the first."
+              />
+            </Stack>
+          </Box>
+        </TabPanel>
+      </Tabs>
+
+      <Inline>
+        <Button spacing="compact" isDisabled={busy} onClick={() => run('getLedger')}>
+          {busy ? 'Working…' : 'Refresh'}
+        </Button>
+      </Inline>
+    </Stack>
+  );
+};
+
+ForgeReconciler.render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);

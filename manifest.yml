@@ -7,6 +7,14 @@ modules:
       render: native
       title: I'll Look Into It
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  jira:globalPage:
+    - key: illi-promise-ledger
+      resource: ledger
+      resolver:
+        function: resolver
+      render: native
+      title: Promise Ledger
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   trigger:
     - key: illi-comment-trigger
       function: on-comment
@@ -21,6 +29,8 @@ modules:
 resources:
   - key: main
     path: src/frontend/index.jsx
+  - key: ledger
+    path: src/frontend/ledger.jsx
 permissions:
   scopes:
     - read:jira-work
