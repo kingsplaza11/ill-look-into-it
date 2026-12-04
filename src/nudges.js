@@ -27,6 +27,7 @@ export function isWorkingHours(now, timeZone) {
 /** Which reminder (if any) a promise is due for right now. */
 export function nudgeKind(p, now) {
   if (p.status !== 'open') return null;
+  if (p.suggestedKept) return null; // they said it's done; the panel asks them to confirm instead
   const sent = p.nudges || {};
   const status = statusOf(p, now);
   if (status === 'overdue') {

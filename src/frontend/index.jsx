@@ -15,7 +15,7 @@ import ForgeReconciler, {
   useProductContext,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { STATUS, describeDue } from './shared';
+import { STATUS, describeDue, looksDone, LOOKS_DONE_HINT } from './shared';
 
 const rowStyle = xcss({
   backgroundColor: 'color.background.neutral',
@@ -31,17 +31,19 @@ const PromiseRow = ({ p, onStatus, busy, viewerTz }) => {
       <Stack space="space.100">
         <Inline space="space.100" alignBlock="center">
           <Lozenge appearance={s.appearance}>{s.label}</Lozenge>
+          {looksDone(p) && <Lozenge appearance="new">Looks done?</Lozenge>}
           {p.authorId ? <User accountId={p.authorId} /> : <Text>{p.authorName}</Text>}
         </Inline>
         <Text>
           <Em>“{p.sentence}”</Em>
         </Text>
         <Text>{describeDue(p, viewerTz)}</Text>
+        {looksDone(p) && <Text>{LOOKS_DONE_HINT}</Text>}
         <Inline space="space.100">
           {isOpen ? (
             <>
               <Button appearance="primary" spacing="compact" isDisabled={busy} onClick={() => onStatus(p.id, 'kept')}>
-                Mark kept
+                {looksDone(p) ? 'Confirm kept' : 'Mark kept'}
               </Button>
               <Button appearance="subtle" spacing="compact" isDisabled={busy} onClick={() => onStatus(p.id, 'dismissed')}>
                 Not a promise
@@ -126,6 +128,7 @@ const App = () => {
 
       <Text>
         <Strong>{open.length}</Strong> open · <Strong>{overdue}</Strong> overdue · <Strong>{kept}</Strong> kept
+        {list.some(looksDone) ? ` · ${list.filter(looksDone).length} look done` : ''}
       </Text>
 
       {list.length === 0 ? (

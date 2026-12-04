@@ -24,7 +24,7 @@ import ForgeReconciler, {
   useProductContext,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { STATUS, describeDue } from './shared';
+import { STATUS, describeDue, looksDone, LOOKS_DONE_HINT } from './shared';
 
 const tileStyle = xcss({
   backgroundColor: 'color.background.neutral',
@@ -64,18 +64,34 @@ function promiseRows(list, { viewerTz, onStatus, busy, showWho = true }) {
     return {
       key: p.id,
       cells: [
-        { key: 'status', content: <Lozenge appearance={s.appearance}>{s.label}</Lozenge> },
+        {
+          key: 'status',
+          content: (
+            <Stack space="space.050">
+              <Lozenge appearance={s.appearance}>{s.label}</Lozenge>
+              {looksDone(p) && <Lozenge appearance="new">Looks done?</Lozenge>}
+            </Stack>
+          ),
+        },
         { key: 'who', content: showWho && p.authorId ? <User accountId={p.authorId} /> : <Text>{p.authorName}</Text> },
         { key: 'promise', content: <Text><Em>“{p.sentence}”</Em></Text> },
         { key: 'issue', content: <Link href={`/browse/${p.issueKey}`}>{p.issueKey}</Link> },
-        { key: 'due', content: <Text>{describeDue(p, viewerTz)}</Text> },
+        {
+          key: 'due',
+          content: (
+            <Stack space="space.050">
+              <Text>{describeDue(p, viewerTz)}</Text>
+              {looksDone(p) && <Text>{LOOKS_DONE_HINT}</Text>}
+            </Stack>
+          ),
+        },
         {
           key: 'actions',
           content:
             p.status === 'open' ? (
               <Inline space="space.050">
                 <Button spacing="compact" appearance="primary" isDisabled={busy} onClick={() => onStatus(p.id, 'kept')}>
-                  Kept
+                  {looksDone(p) ? 'Confirm kept' : 'Kept'}
                 </Button>
                 <Button spacing="compact" appearance="subtle" isDisabled={busy} onClick={() => onStatus(p.id, 'dismissed')}>
                   Not a promise
@@ -144,6 +160,7 @@ const App = () => {
   const [ledger, setLedger] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [scan, setScan] = useState(null);
 
   const run = useCallback(async (fn, payload) => {
     setBusy(true);
@@ -171,6 +188,42 @@ const App = () => {
   }
 
   const onStatus = (id, status) => run('ledgerSetStatus', { id, status });
+
+  // Scans in batches until Jira says there are no more issues (capped at 40 batches).
+  const scanRecent = async () => {
+    setBusy(true);
+    setError(null);
+    const totals = { issues: 0, comments: 0, created: 0, kept: 0, running: true, capped: false };
+    setScan({ ...totals });
+    try {
+      let token = null;
+      for (let i = 0; i < 40; i++) {
+        const r = await invoke('scanRecent', { days: 30, token });
+        totals.issues += r.issues;
+        totals.comments += r.comments;
+        totals.created += r.created;
+        totals.kept += r.kept;
+        if (r.done) {
+          setLedger(r.ledger);
+          totals.running = false;
+          break;
+        }
+        token = r.token;
+        setScan({ ...totals });
+      }
+      if (totals.running) {
+        totals.running = false;
+        totals.capped = true;
+        setLedger(await invoke('getLedger'));
+      }
+      setScan({ ...totals });
+    } catch (e) {
+      setError(String(e?.message || e));
+      setScan(null);
+    } finally {
+      setBusy(false);
+    }
+  };
   const tableProps = { viewerTz, onStatus, busy };
   const { stats, myStats } = ledger;
 
@@ -195,7 +248,7 @@ const App = () => {
             {ledger.reminders.map((r) => (
               <Inline key={r.promiseId} space="space.100" alignBlock="center" shouldWrap>
                 <Text>
-                  On <Link href={`/browse/${r.promise.issueKey}`}>{r.promise.issueKey}</Link> you said <Em>“{r.promise.sentence}”</Em>.{' '}
+                  On <Link href={`/browse/${r.promise.issueKey}`}>{r.promise.issueKey}</Link> you said <Em>“{r.promise.sentence.replace(/[.!]+$/, '')}”</Em>.{' '}
                   {describeDue(r.promise, viewerTz)}.
                 </Text>
                 <Button spacing="compact" appearance="primary" isDisabled={busy} onClick={() => onStatus(r.promiseId, 'kept')}>
@@ -217,6 +270,31 @@ const App = () => {
         <StatTile value={stats.keptRate === null ? '–' : `${stats.keptRate}%`} label="Team kept rate" />
       </Inline>
 
+      {stats.open + stats.kept === 0 && !scan && (
+        <SectionMessage appearance="discovery" title="Welcome! Let's find the promises your team has already made">
+          <Stack space="space.100">
+            <Text>
+              New comments are tracked automatically from now on. Scan the last 30 days to pick up promises made before the app was installed.
+            </Text>
+            <Inline>
+              <Button appearance="primary" isDisabled={busy} onClick={scanRecent}>
+                Scan the last 30 days
+              </Button>
+            </Inline>
+          </Stack>
+        </SectionMessage>
+      )}
+
+      {scan && (
+        <SectionMessage appearance={scan.running ? 'information' : 'success'}>
+          <Text>
+            {scan.running ? 'Scanning… ' : 'Scan complete: '}
+            {`${scan.issues} issues, ${scan.comments} comments checked, ${scan.created} promises found, ${scan.kept} already kept.`}
+            {scan.capped ? ' Stopped after 400 issues; run it again to continue.' : ''}
+          </Text>
+        </SectionMessage>
+      )}
+
       <Tabs id="ledger-tabs">
         <TabList>
           <Tab>{`My promises (${myStats.open} open)`}</Tab>
@@ -233,6 +311,13 @@ const App = () => {
                 <Strong>{myStats.overdue}</Strong> overdue
                 {myStats.keptRate === null ? '.' : <>. Kept rate <Strong>{`${myStats.keptRate}%`}</Strong>.</>}
               </Text>
+              {ledger.mine.some(looksDone) && (
+                <SectionMessage appearance="discovery">
+                  <Text>
+                    {`${ledger.mine.filter(looksDone).length} of your promises look done: you posted a follow-up, but it wasn't clear which promise it was about. Confirm the ones you finished.`}
+                  </Text>
+                </SectionMessage>
+              )}
               <Inline space="space.100" alignBlock="center">
                 <Toggle id="nudges" isChecked={ledger.nudgesOn} isDisabled={busy} onChange={() => run('setNudgesOn', { on: !ledger.nudgesOn })} />
                 <Label labelFor="nudges">Remind me privately about my promises (max 3 each, working hours only)</Label>
@@ -296,9 +381,12 @@ const App = () => {
         </TabPanel>
       </Tabs>
 
-      <Inline>
+      <Inline space="space.100">
         <Button spacing="compact" isDisabled={busy} onClick={() => run('getLedger')}>
           {busy ? 'Working…' : 'Refresh'}
+        </Button>
+        <Button spacing="compact" isDisabled={busy} onClick={scanRecent}>
+          Scan last 30 days of comments
         </Button>
       </Inline>
     </Stack>

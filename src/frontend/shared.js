@@ -33,3 +33,8 @@ export function describeDue(p, viewerTz) {
   return `Due ${when}${p.explicitDue ? '' : ' (no date given, assumed 3 days)'}`;
 }
 
+
+/** True when a later comment by the same person says it's done, but it wasn't clear which promise. */
+export const looksDone = (p) => p.status === 'open' && Boolean(p.suggestedKept);
+
+export const LOOKS_DONE_HINT = 'A later comment says it\'s done. Confirm if this was the one.';

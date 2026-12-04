@@ -24,7 +24,7 @@ export async function onComment(event) {
       store,
     });
     console.log(
-      `[ILLI] ${issueKey} comment ${commentId} by ${comment.author.displayName} (tz=${comment.author.timeZone || 'UTC fallback'}): ${result.created.length} new promise(s), ${result.kept.length} kept`
+      `[ILLI] ${issueKey} comment ${commentId} by ${comment.author.displayName} (tz=${comment.author.timeZone || 'UTC fallback'}): ${result.created.length} new promise(s), ${result.kept.length} kept, ${result.suggested.length} look done`
     );
   } catch (err) {
     console.error('[ILLI] Failed to process comment', err);

@@ -2,7 +2,7 @@
  * Core logic shared by the comment trigger and the "scan existing comments"
  * backfill. The store is passed in so this can be unit-tested without Forge.
  */
-import { detectCommitments, looksFulfilled, statusOf } from './detector.js';
+import { detectCommitments, fulfilmentTargets, statusOf } from './detector.js';
 
 /**
  * @param {object} args
@@ -10,33 +10,35 @@ import { detectCommitments, looksFulfilled, statusOf } from './detector.js';
  * @param {{id: string, created: string, author: {accountId: string, displayName: string}}} args.comment
  * @param {string} args.text   Plain-text comment body.
  * @param {object} args.store  { keyFor, listIssuePromises, savePromise }
- * @returns {{created: object[], kept: object[]}}
+ * @returns {{created: object[], kept: object[], suggested: object[]}}
  */
 export async function processComment({ issue, comment, text, store }) {
   const authorId = comment.author?.accountId;
   const existing = await store.listIssuePromises(issue.id);
-  const result = { created: [], kept: [] };
+  const result = { created: [], kept: [], suggested: [] };
 
   // 1. Does this comment fulfil earlier open promises by the same person?
-  if (authorId && looksFulfilled(text)) {
+  if (authorId) {
     const commentTime = new Date(comment.created).getTime();
-    for (const p of existing) {
-      if (
+    const candidates = existing.filter(
+      (p) =>
         p.status === 'open' &&
         p.authorId === authorId &&
         p.commentId !== comment.id &&
         new Date(p.createdAt).getTime() <= commentTime
-      ) {
-        const updated = {
-          ...p,
-          status: 'kept',
-          keptAt: comment.created,
-          keptByCommentId: comment.id,
-          keptHow: 'auto',
-        };
-        await store.savePromise(updated);
-        result.kept.push(updated);
-      }
+    );
+    const { kept, maybe } = fulfilmentTargets(text, candidates);
+    for (const p of kept) {
+      const { suggestedKept, ...rest } = p;
+      const updated = { ...rest, status: 'kept', keptAt: comment.created, keptByCommentId: comment.id, keptHow: 'auto' };
+      await store.savePromise(updated);
+      result.kept.push(updated);
+    }
+    for (const p of maybe) {
+      if (p.suggestedKept?.byCommentId === comment.id) continue; // already flagged by this comment
+      const updated = { ...p, suggestedKept: { byCommentId: comment.id, at: comment.created } };
+      await store.savePromise(updated);
+      result.suggested.push(updated);
     }
   }
 

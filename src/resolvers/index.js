@@ -1,5 +1,5 @@
 import Resolver from '@forge/resolver';
-import { fetchAllComments } from '../jira.js';
+import { fetchAllComments, searchRecentIssues, commentsForIssue } from '../jira.js';
 import { processComment, forDisplay } from '../process.js';
 import { store } from '../store.js';
 import { computeLedger } from '../ledger.js';
@@ -24,8 +24,9 @@ async function updateStatus(id, status, accountId, issueId) {
   if (!['kept', 'dismissed', 'open'].includes(status)) throw new Error('Invalid status');
   const promise = await store.getPromise(id);
   if (!promise || (issueId && promise.issueId !== issueId)) throw new Error('Promise not found');
+  const { suggestedKept, ...rest } = promise; // a manual decision settles any "Looks done?" flag
   await store.savePromise({
-    ...promise,
+    ...rest,
     status,
     keptAt: status === 'kept' ? new Date().toISOString() : undefined,
     keptHow: status === 'kept' ? 'manual' : undefined,
@@ -89,6 +90,37 @@ resolver.define('scanIssue', async ({ context }) => {
     created,
     kept,
     promises: forDisplay(await store.listIssuePromises(issue.id)),
+  };
+});
+
+// Scan recent comments across the whole site, one batch of issues per call so
+// no single call runs into Forge's time limit. The page keeps calling with the
+// returned token until done.
+resolver.define('scanRecent', async ({ payload, context }) => {
+  const days = Math.min(Math.max(parseInt(payload?.days ?? 30, 10) || 30, 1), 365);
+  const { issues, nextPageToken } = await searchRecentIssues(days, payload?.token || null, 10);
+  let comments = 0;
+  let created = 0;
+  let kept = 0;
+  for (const i of issues) {
+    const issue = { id: i.id, key: i.key };
+    for (const comment of await commentsForIssue(i)) {
+      const r = await processComment({ issue, comment, text: comment.text, store });
+      comments += 1;
+      created += r.created.length;
+      kept += r.kept.length;
+    }
+  }
+  console.log(`[ILLI] scanRecent batch: ${issues.length} issues, ${comments} comments, ${created} promises, ${kept} kept`);
+  const done = !nextPageToken;
+  return {
+    done,
+    token: nextPageToken,
+    issues: issues.length,
+    comments,
+    created,
+    kept,
+    ledger: done ? await ledgerFor(context.accountId) : null,
   };
 });
 

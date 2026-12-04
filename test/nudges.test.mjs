@@ -59,3 +59,7 @@ test('email quotes the person\'s own words, in their time zone, safely escaped',
   assert.match(email.htmlBody, /&lt;script&gt;/);
   assert.doesNotMatch(email.htmlBody, /<script>/);
 });
+
+test('no reminders for promises that a later comment says are done', () => {
+  assert.equal(nudgeKind(P('g', { due: '2026-12-09T16:00:00Z', suggestedKept: { byCommentId: '9' } }), NOW), null);
+});

@@ -39,7 +39,7 @@ const CONDITIONAL = /^\s*(if|unless|once|when|in case)\b|\b(if you|if it|if this
 const PAST_DONE = /\b(i looked into|i checked|i fixed|i sent|i shared|i updated|i investigated|already (did|done|fixed|sent|checked))\b/i;
 
 // Signals that a later comment fulfils an earlier promise.
-const FULFILMENT = /\b(done|fixed|resolved|updated|deployed|merged|shipped|sent|shared|attached|here'?s|here is|found (it|the|that)|looked into (it|this)|checked (it|this|and)|turns out|root cause|pr\s*#?\d+|pull request|closing (this|it)|all good|sorted)\b/i;
+const FULFILMENT = /\b(done|fixed|checked|verified|tested|reviewed|investigated|confirmed|looks (fine|good)|works now|working now|resolved|updated|deployed|merged|shipped|sent|shared|attached|written|wrote|added|created|posted|published|linked|completed|finished|wrapped up|set up|delivered|uploaded|documented|scheduled|booked|here'?s|here is|found (it|the|that)|looked into (it|this)|checked (it|this|and)|turns out|root cause|pr\s*#?\d+|pull request|closing (this|it)|all good|sorted)\b/i;
 
 // ---------------------------------------------------------------------------
 // Text helpers
@@ -216,7 +216,10 @@ function detectCommitments(text, opts = {}) {
       explicitDue: dueInfo.explicit,
     });
   }
-  return results;
+  // "Leave it with me. I'll dig into the logs today." is one commitment: the
+  // specific promise replaces the generic ownership claim.
+  const specific = results.filter((r) => r.kind !== 'ownership');
+  return specific.length ? specific : results;
 }
 
 /**
@@ -224,11 +227,53 @@ function detectCommitments(text, opts = {}) {
  * Only call this for comments by the same author on the same issue/page.
  */
 function looksFulfilled(laterText) {
-  const text = cleanText(laterText);
+  // Ignore sentences that are themselves promises ("I'm going to set up…"):
+  // a promise about the future isn't evidence that past work is done.
+  const text = splitSentences(cleanText(laterText))
+    .filter((sentence) => !PATTERNS.some((p) => p.re.test(sentence)))
+    .join(' ');
   if (!FULFILMENT.test(text)) return false;
   // "Not fixed yet" / "haven't checked" shouldn't count.
   if (/\b(not|n't|still)\s+(yet\s+)?(done|fixed|resolved|checked|sent|sorted)\b/i.test(text)) return false;
   return true;
+}
+
+// Words too generic to tell promises apart ("update" stays: it's often the topic).
+const STOP = new Set(('i ill will im going let me my we our you your the a an and also then to of in on at by for with ' +
+  'from into it its this that these those is was be been are were have has had do did done just now all good ' +
+  'look looked looking check checked dig take took get got make made sure fixed fix fixes resolved sorted here heres ' +
+  'today tonight tomorrow week next monday tuesday wednesday thursday friday saturday sunday eod asap ' +
+  'follow followed up back found turns out root cause pr pull request thanks thank ok okay yes no not').split(' '));
+
+const stem = (w) => w.replace(/(ing|ed|es|s)$/, '');
+
+/** Content words of a text, lightly stemmed. */
+export function topicWords(text) {
+  return new Set(
+    cleanText(text)
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 3 && !STOP.has(w) && !/^\d+$/.test(w))
+      .map(stem)
+  );
+}
+
+/**
+ * What a follow-up comment does to a person's open promises on the same issue.
+ *  - Mentions what some promises were about ("Dashboard updated") → those are kept.
+ *  - Vague ("Fixed!", "Done, PR #142") with exactly one open promise → that one is kept.
+ *  - Vague with several open promises → none are closed; they're flagged
+ *    "Looks done?" for the person to confirm, so we never guess wrong.
+ * @returns {{kept: object[], maybe: object[]}}
+ */
+export function fulfilmentTargets(laterText, openPromises) {
+  if (!openPromises.length || !looksFulfilled(laterText)) return { kept: [], maybe: [] };
+  const words = topicWords(laterText);
+  const matched = openPromises.filter((p) => [...topicWords(p.sentence)].some((w) => words.has(w)));
+  if (matched.length) return { kept: matched, maybe: [] };
+  if (openPromises.length === 1) return { kept: openPromises, maybe: [] };
+  return { kept: [], maybe: openPromises };
 }
 
 /**

@@ -58,7 +58,7 @@ test('promise is created, then kept by a follow-up from the same person', async 
 
 test('re-processing (backfill or edit) never undoes a manual decision', async () => {
   const store = memoryStore();
-  const args = { issue, store, comment: { id: '5', created: '2026-12-02T10:00:00Z', author: alana }, text: "On it! I'll send the report tomorrow." };
+  const args = { issue, store, comment: { id: '5', created: '2026-12-02T10:00:00Z', author: alana }, text: "I'll send the report tomorrow. I'll also update the dashboard by Friday." };
   await processComment(args);
   const ids = [...store.m.keys()];
   assert.equal(ids.length, 2);
@@ -76,4 +76,24 @@ test('display sorting puts overdue first and kept last', () => {
     { id: 'c', status: 'open', due: '2026-12-05T17:00:00Z' },
   ], now);
   assert.deepEqual(list.map((x) => [x.id, x.displayStatus]), [['c', 'overdue'], ['b', 'open'], ['a', 'kept']]);
+});
+
+test('vague "Fixed!" with several open promises flags them instead of closing', async () => {
+  const store = memoryStore();
+  await processComment({ issue, store, comment: { id: '10', created: '2026-12-02T10:00:00Z', author: mitch },
+    text: "I'll update the dashboard tomorrow. I'll check the retry logic by Friday." });
+  const r = await processComment({ issue, store, comment: { id: '11', created: '2026-12-03T10:00:00Z', author: mitch },
+    text: 'Fixed!' });
+  assert.equal(r.kept.length, 0);
+  assert.equal(r.suggested.length, 2);
+  const all = [...store.m.values()];
+  assert.ok(all.every((p) => p.status === 'open' && p.suggestedKept?.byCommentId === '11'));
+
+  // A specific follow-up still closes the one it names, and clears its flag
+  const r2 = await processComment({ issue, store, comment: { id: '12', created: '2026-12-03T11:00:00Z', author: mitch },
+    text: 'Retry logic checked, looks fine.' });
+  assert.equal(r2.kept.length, 1);
+  const kept = [...store.m.values()].find((p) => p.status === 'kept');
+  assert.match(kept.sentence, /retry logic/);
+  assert.equal(kept.suggestedKept, undefined);
 });

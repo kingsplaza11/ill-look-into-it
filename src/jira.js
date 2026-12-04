@@ -71,3 +71,35 @@ export async function fetchAllComments(issueId) {
   }
   return comments;
 }
+
+/**
+ * Issues updated in the last `days` days, newest first, one page at a time
+ * (enhanced JQL search). Comments come embedded so most issues need no extra call.
+ */
+export async function searchRecentIssues(days, nextPageToken, maxResults = 10) {
+  const body = { jql: `updated >= -${days}d ORDER BY updated DESC`, maxResults, fields: ['comment'] };
+  if (nextPageToken) body.nextPageToken = nextPageToken;
+  const res = await api.asApp().requestJira(route`/rest/api/3/search/jql`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`Issue search failed: ${res.status} ${await res.text()}`);
+  const data = await res.json();
+  return {
+    issues: (data.issues || []).map((i) => ({ id: String(i.id), key: i.key, comment: i.fields?.comment })),
+    nextPageToken: data.isLast || !data.nextPageToken ? null : data.nextPageToken,
+  };
+}
+
+/** All comments for an issue from a search result, oldest first. */
+export async function commentsForIssue(issue) {
+  const c = issue.comment;
+  if (!c || !c.total) return [];
+  if (Array.isArray(c.comments) && c.comments.length >= c.total) {
+    const out = [];
+    for (const raw of c.comments) out.push(await withTimeZone(normalizeComment(raw)));
+    return out.sort((a, b) => new Date(a.created) - new Date(b.created));
+  }
+  return fetchAllComments(issue.id);
+}

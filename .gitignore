@@ -51,3 +51,4 @@ Thumbs.db
 
 /.forge/
 node_modules/
+scripts/people.json

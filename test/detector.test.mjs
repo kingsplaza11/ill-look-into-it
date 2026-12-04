@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detectCommitments, looksFulfilled, statusOf } from '../src/detector.js';
+import { detectCommitments, looksFulfilled, statusOf, fulfilmentTargets } from '../src/detector.js';
 
 // Wednesday 2 Dec 2026, 10:00 UTC
 const NOW = '2026-12-02T10:00:00Z';
@@ -126,4 +126,29 @@ test('time zone: daylight saving is handled (New York, March)', () => {
 test('unknown time zone falls back to UTC', () => {
   const r = detectCommitments("I'll check tomorrow", { createdAt: NOW, timeZone: 'Mars/Olympus' })[0];
   assert.equal(r.due, '2026-12-03T17:00:00.000Z');
+});
+
+test('ownership claim + specific promise in one comment is a single promise', () => {
+  const r = detect("Leave it with me. I'll dig into the connector logs today.");
+  assert.equal(r.length, 1);
+  assert.match(r[0].sentence, /dig into the connector logs/);
+  assert.equal(detect('On it!').length, 1); // a bare claim still counts
+});
+
+test('follow-up closes only the promises it is about; vague replies ask instead of guessing', () => {
+  const open = [
+    { id: 'a', sentence: "I'll update the dashboard tomorrow" },
+    { id: 'b', sentence: "I'll also write a runbook entry by Friday." },
+  ];
+  const ids = (r) => ({ kept: r.kept.map((p) => p.id), maybe: r.maybe.map((p) => p.id) });
+  assert.deepEqual(ids(fulfilmentTargets('Dashboard updated, all good now.', open)), { kept: ['a'], maybe: [] });
+  assert.deepEqual(ids(fulfilmentTargets('Runbook entry written and linked.', open)), { kept: ['b'], maybe: [] });
+  assert.deepEqual(ids(fulfilmentTargets('Done! Fixed in PR #142.', open)), { kept: [], maybe: ['a', 'b'] }); // vague, several
+  assert.deepEqual(ids(fulfilmentTargets('Done! Fixed in PR #142.', [open[0]])), { kept: ['a'], maybe: [] }); // vague, only one
+  assert.deepEqual(ids(fulfilmentTargets('Any news on this?', open)), { kept: [], maybe: [] });               // not a fulfilment
+});
+
+test('a new promise is not mistaken for finished work', () => {
+  assert.equal(looksFulfilled("I'm going to set up the load test environment by Wednesday."), false);
+  assert.equal(looksFulfilled("Dashboard fixed. I'll write the runbook tomorrow."), true);
 });
