@@ -243,4 +243,4 @@ function statusOf(commitment, now = new Date(), dueSoonHours = 24) {
   return 'open';
 }
 
-export { detectCommitments, looksFulfilled, statusOf, extractDue, cleanText, splitSentences };
+export { detectCommitments, looksFulfilled, statusOf, extractDue, cleanText, splitSentences, localParts };

@@ -3,6 +3,7 @@ import { fetchAllComments } from '../jira.js';
 import { processComment, forDisplay } from '../process.js';
 import { store } from '../store.js';
 import { computeLedger } from '../ledger.js';
+import { runNudges } from '../notify.js';
 
 const resolver = new Resolver();
 
@@ -40,9 +41,21 @@ resolver.define('setStatus', async ({ payload, context }) => {
 });
 
 // ---- Promise Ledger (global page) ----
-async function ledgerFor(accountId) {
-  const [promises, optIns] = await Promise.all([store.listAllPromises(), store.listOptIns()]);
-  return computeLedger(promises, { me: accountId, optIns });
+async function ledgerFor(accountId, extra = {}) {
+  const [promises, optIns, optOuts, reminders] = await Promise.all([
+    store.listAllPromises(),
+    store.listOptIns(),
+    store.listNudgeOptOuts(),
+    store.listReminders(accountId),
+  ]);
+  const ledger = computeLedger(promises, { me: accountId, optIns });
+  // Only remind about promises that are still open.
+  const byId = new Map(ledger.mine.map((p) => [p.id, p]));
+  const myReminders = reminders
+    .map((r) => ({ ...r, promise: byId.get(r.promiseId) }))
+    .filter((r) => r.promise && r.promise.status === 'open')
+    .sort((a, b) => new Date(a.promise.due) - new Date(b.promise.due));
+  return { ...ledger, reminders: myReminders, nudgesOn: !optOuts[accountId], ...extra };
 }
 
 resolver.define('getLedger', async ({ context }) => ledgerFor(context.accountId));
@@ -77,6 +90,24 @@ resolver.define('scanIssue', async ({ context }) => {
     kept,
     promises: forDisplay(await store.listIssuePromises(issue.id)),
   };
+});
+
+resolver.define('dismissReminder', async ({ payload, context }) => {
+  await store.deleteReminder(context.accountId, payload?.promiseId);
+  return ledgerFor(context.accountId);
+});
+
+// Reminder emails on/off for the current user.
+resolver.define('setNudgesOn', async ({ payload, context }) => {
+  await store.setNudgesOn(context.accountId, Boolean(payload?.on));
+  return ledgerFor(context.accountId);
+});
+
+// "Send due reminders now": same rules as the hourly job, minus the working-hours
+// check, so you don't have to wait for the top of the hour (handy for demos).
+resolver.define('runNudgesNow', async ({ context }) => {
+  const result = await runNudges({ force: true });
+  return ledgerFor(context.accountId, { nudgeResult: result });
 });
 
 export const handler = resolver.getDefinitions();

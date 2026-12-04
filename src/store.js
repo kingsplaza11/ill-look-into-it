@@ -43,7 +43,29 @@ export async function setOptIn(accountId, on) {
   else await kvs.delete(`optin:${accountId}`);
 }
 
+// Reminder emails are on by default; nudgeoff:<accountId> = true turns them off.
+export async function listNudgeOptOuts() {
+  const rows = await listByPrefix('nudgeoff:');
+  return Object.fromEntries(rows.filter((r) => r.value === true).map((r) => [r.key.slice(9), true]));
+}
+
+export async function setNudgesOn(accountId, on) {
+  if (on) await kvs.delete(`nudgeoff:${accountId}`);
+  else await kvs.set(`nudgeoff:${accountId}`, true);
+}
+
+// In-app reminders: reminder:<accountId>:<promiseId> = { promiseId, kind, at }
+export async function listReminders(accountId) {
+  return (await listByPrefix(`reminder:${accountId}:`)).map((r) => r.value);
+}
+export const saveReminder = (accountId, r) => kvs.set(`reminder:${accountId}:${r.promiseId}`, r);
+export const deleteReminder = (accountId, promiseId) => kvs.delete(`reminder:${accountId}:${promiseId}`);
+
 export const getPromise = (id) => kvs.get(id);
 export const savePromise = (promise) => kvs.set(promise.id, promise);
 
-export const store = { keyFor, listIssuePromises, listAllPromises, getPromise, savePromise, listOptIns, setOptIn };
+export const store = {
+  keyFor, listIssuePromises, listAllPromises, getPromise, savePromise,
+  listOptIns, setOptIn, listNudgeOptOuts, setNudgesOn,
+  listReminders, saveReminder, deleteReminder,
+};

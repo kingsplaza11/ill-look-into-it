@@ -126,6 +126,17 @@ const leaderRows = (board) =>
     ],
   }));
 
+function describeNudgeResult(r) {
+  if (!r.promises) return 'No reminders were due. Everyone with an open promise has already been reminded, or turned reminders off.';
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  let msg = `Reminded ${r.people === 1 ? '1 person' : `${r.people} people`} about ${plural(r.promises, 'promise')} in Jira`;
+  if (r.emails) msg += `, plus ${plural(r.emails, 'email')}`;
+  msg += '.';
+  if (r.emailDisabled) msg += ' Email is disabled on this site, so reminders appear in the Promise Ledger only.';
+  if (r.emailFailed) msg += ` ${plural(r.emailFailed, 'email')} failed; check forge logs.`;
+  return msg;
+}
+
 // ---------- Page ----------
 const App = () => {
   const context = useProductContext();
@@ -178,6 +189,27 @@ const App = () => {
         </SectionMessage>
       )}
 
+      {ledger.reminders?.length > 0 && (
+        <SectionMessage appearance="warning" title={`🔔 Reminders for you (${ledger.reminders.length})`}>
+          <Stack space="space.100">
+            {ledger.reminders.map((r) => (
+              <Inline key={r.promiseId} space="space.100" alignBlock="center" shouldWrap>
+                <Text>
+                  On <Link href={`/browse/${r.promise.issueKey}`}>{r.promise.issueKey}</Link> you said <Em>“{r.promise.sentence}”</Em>.{' '}
+                  {describeDue(r.promise, viewerTz)}.
+                </Text>
+                <Button spacing="compact" appearance="primary" isDisabled={busy} onClick={() => onStatus(r.promiseId, 'kept')}>
+                  Done, mark kept
+                </Button>
+                <Button spacing="compact" appearance="subtle" isDisabled={busy} onClick={() => run('dismissReminder', { promiseId: r.promiseId })}>
+                  Dismiss
+                </Button>
+              </Inline>
+            ))}
+          </Stack>
+        </SectionMessage>
+      )}
+
       <Inline space="space.200" shouldWrap>
         <StatTile value={stats.open} label="Open promises" />
         <StatTile value={stats.overdue} label="Overdue" appearance={stats.overdue ? 'removed' : 'success'} />
@@ -201,6 +233,10 @@ const App = () => {
                 <Strong>{myStats.overdue}</Strong> overdue
                 {myStats.keptRate === null ? '.' : <>. Kept rate <Strong>{`${myStats.keptRate}%`}</Strong>.</>}
               </Text>
+              <Inline space="space.100" alignBlock="center">
+                <Toggle id="nudges" isChecked={ledger.nudgesOn} isDisabled={busy} onChange={() => run('setNudgesOn', { on: !ledger.nudgesOn })} />
+                <Label labelFor="nudges">Remind me privately about my promises (max 3 each, working hours only)</Label>
+              </Inline>
               <PromiseTable
                 list={ledger.mine}
                 empty="You haven't made any promises yet. Comment “I'll look into it” on an issue and it shows up here."
@@ -212,7 +248,20 @@ const App = () => {
 
         <TabPanel>
           <Box xcss={panelStyle}>
-            <PromiseTable list={ledger.overdue} empty="Nothing overdue. Every promise is on track. 🎉" {...tableProps} />
+            <Stack space="space.200">
+              <Inline space="space.100" alignBlock="center">
+                <Button spacing="compact" isDisabled={busy} onClick={() => run('runNudgesNow')}>
+                  Send due reminders now
+                </Button>
+                <Text>Reminders also go out automatically every hour, during each person's working hours, in Jira and by email.</Text>
+              </Inline>
+              {ledger.nudgeResult && (
+                <SectionMessage appearance={ledger.nudgeResult.emailFailed ? 'warning' : 'success'}>
+                  <Text>{describeNudgeResult(ledger.nudgeResult)}</Text>
+                </SectionMessage>
+              )}
+              <PromiseTable list={ledger.overdue} empty="Nothing overdue. Every promise is on track. 🎉" {...tableProps} />
+            </Stack>
           </Box>
         </TabPanel>
 
