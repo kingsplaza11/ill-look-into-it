@@ -60,8 +60,9 @@ export async function runNudges({ force = false } = {}) {
     people.add(group.authorId);
     result.promises += group.items.length;
 
-    // 2. Email, if this site sends mail. Once we learn it's disabled, stop trying.
-    if (result.emailDisabled) continue;
+    // 2. Email, if this site sends mail (Jira promises only: it uses Jira's notify API).
+    //    Once we learn email is disabled, stop trying.
+    if (result.emailDisabled || String(group.issueId).startsWith('conf-')) continue;
     try {
       await sendEmail(group, composeNudge(group, baseUrl));
       result.emails += 1;

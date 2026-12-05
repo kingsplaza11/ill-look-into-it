@@ -56,6 +56,8 @@ export async function processComment({ issue, comment, text, store }) {
       id,
       issueId: issue.id,
       issueKey: issue.key,
+      source: issue.source || 'jira',
+      ...(issue.url ? { url: issue.url } : {}),
       commentId: comment.id,
       authorId,
       authorName: comment.author?.displayName || 'Someone',

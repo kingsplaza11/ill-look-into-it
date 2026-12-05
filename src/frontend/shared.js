@@ -38,3 +38,7 @@ export function describeDue(p, viewerTz) {
 export const looksDone = (p) => p.status === 'open' && Boolean(p.suggestedKept);
 
 export const LOOKS_DONE_HINT = 'A later comment says it\'s done. Confirm if this was the one.';
+
+/** Link + label for where a promise was made (Jira issue or Confluence page). */
+export const whereHref = (p) => p.url || `/browse/${p.issueKey}`;
+export const whereLabel = (p) => (p.source === 'confluence' ? `📄 ${p.issueKey}` : p.issueKey);

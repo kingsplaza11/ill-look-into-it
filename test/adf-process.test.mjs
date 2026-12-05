@@ -97,3 +97,15 @@ test('vague "Fixed!" with several open promises flags them instead of closing', 
   assert.match(kept.sentence, /retry logic/);
   assert.equal(kept.suggestedKept, undefined);
 });
+
+test('Confluence promises carry their source and page link', async () => {
+  const store = memoryStore();
+  const page = { id: 'conf-98765', key: 'Q1 launch plan', source: 'confluence', url: '/wiki/spaces/ENG/pages/98765/Q1+launch+plan' };
+  const r = await processComment({ issue: page, store,
+    comment: { id: 'c501', created: '2026-12-02T10:00:00Z', author: alana },
+    text: "I'll update the rollout section by Friday." });
+  assert.equal(r.created.length, 1);
+  assert.equal(r.created[0].source, 'confluence');
+  assert.equal(r.created[0].url, '/wiki/spaces/ENG/pages/98765/Q1+launch+plan');
+  assert.equal(r.created[0].issueKey, 'Q1 launch plan');
+});

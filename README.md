@@ -1,39 +1,70 @@
-# Forge Hello World
+# I'll Look Into It
 
-This project contains a Forge app written in Javascript that displays `Hello World!` in a Jira issue panel. 
+**Every "I'll look into it" in your Jira and Confluence comments, tracked until it's done.**
 
-See [developer.atlassian.com/platform/forge/](https://developer.atlassian.com/platform/forge) for documentation and tutorials explaining Forge.
+Teams make dozens of small promises in comments every day: *"I'll check"*, *"let me look into it"*, *"will follow up by Friday"*. Most quietly disappear. I'll Look Into It finds these promises automatically, works out when they're due, notices when they're delivered, and gently reminds the person who made them. Nobody has to log anything.
 
-## Requirements
+Built on Atlassian Forge for **Codegeist 2026**. Runs entirely on Atlassian: no external servers, no data leaves your site.
 
-See [Set up Forge](https://developer.atlassian.com/platform/forge/set-up-forge/) for instructions to get set up.
+---
 
-## Quick start
+## What it does
 
-- Modify your app frontend by editing the `src/frontend/index.jsx` file.
+- **Finds promises in comments.** Jira issue comments and Confluence page comments are read as they're posted. "I'll check the logs today and I'll also update the runbook by Friday" becomes two promises with two due dates.
+- **Understands deadlines in each person's time zone.** "today", "tomorrow", "by Friday", "next week", "in 2 days", "EOD". No date given? It assumes three days. A deadline is never earlier than the comment itself.
+- **Closes promises by itself.** When the same person follows up with "Dashboard updated" or "Fixed in PR #142", the matching promise is marked kept. If a vague "Fixed!" could refer to several promises, it doesn't guess: they're flagged **Looks done?** for a one-click confirm.
+- **Ignores what isn't a promise.** Questions ("Should I look into it?"), refusals, past tense ("I looked into it"), quoted replies and code blocks.
+- **Issue panel** on every Jira issue and a **Promises** byline on every Confluence page, with Mark kept / Not a promise / Reopen.
+- **Promise Ledger** (Apps → Promise Ledger): My promises, Overdue, Everyone, and an **opt-in** kept-rate leaderboard.
+- **Private reminders.** Hourly, at most three per promise (due soon, overdue, three days overdue), only during the person's working hours (Mon–Fri 09:00–17:59 local). Delivered in Jira, plus email when the site sends mail. Anyone can switch them off.
+- **Scan the last 30 days** to pick up promises made before the app was installed.
 
-- Modify your app backend by editing the `src/resolvers/index.js` file to define resolver functions. See [Forge resolvers](https://developer.atlassian.com/platform/forge/runtime-reference/custom-ui-resolver/) for documentation on resolver functions.
+## Respectful by design
 
-- Build and deploy your app by running:
-```
+The leaderboard is opt-in and shows how many people prefer to stay private. Reminders are private and capped. Anyone can mark something "Not a promise", and manual decisions are never overwritten. The goal is to help people keep their word, never to shame anyone.
+
+## How it works
+
+| Piece | Forge module | Code |
+|---|---|---|
+| Promise engine (detection, due dates, fulfilment) | pure JS, unit-tested | `src/detector.js`, `src/process.js` |
+| Jira comment trigger | `trigger` on `avi:jira:commented:issue`, `avi:jira:updated:comment` | `src/triggers/comment.js` |
+| Confluence comment trigger | `trigger` on `avi:confluence:created:comment`, `avi:confluence:updated:comment` | `src/triggers/confluenceComment.js` |
+| Issue panel | `jira:issuePanel` (UI Kit) | `src/frontend/index.jsx` |
+| Promise Ledger | `jira:globalPage` (UI Kit) | `src/frontend/ledger.jsx`, `src/ledger.js` |
+| Confluence page byline | `confluence:contentBylineItem` (UI Kit) | `src/frontend/page.jsx` |
+| Hourly reminders | `scheduledTrigger` | `src/nudges.js`, `src/notify.js` |
+| Storage | Forge Key-Value Store | `src/store.js` |
+
+## Install (development)
+
+```bash
+npm install
+forge login
 forge deploy
+forge install --product jira --site <your-site>.atlassian.net
+forge install --product confluence --site <your-site>.atlassian.net   # optional
 ```
 
-- Install your app in an Atlassian site by running:
-```
-forge install
-```
+Run the tests (Node 22+):
 
-- Develop your app by running `forge tunnel` to proxy invocations locally:
-```
-forge tunnel
+```bash
+node --test test/*.mjs
 ```
 
-### Notes
-- Use the `forge deploy` command when you want to persist code changes.
-- Use the `forge install` command when you want to install the app on a new site.
-- Once the app is installed on a site, the site picks up the new app changes you deploy without needing to rerun the install command.
+## Try it
 
-## Support
+1. On any Jira issue, comment: *"I'll check the logs today and I'll also update the runbook by Friday."*
+2. Open the **I'll Look Into It** panel on the issue: two promises with their due dates.
+3. Comment: *"Runbook updated."* The runbook promise is marked kept; the other stays open.
+4. Open **Apps → Promise Ledger** for the team view, and **Overdue → Send due reminders now** to see reminders.
 
-See [Get help](https://developer.atlassian.com/platform/forge/get-help/) for how to get help and provide feedback.
+A demo seed script (`scripts/seed-demo.mjs`) posts realistic multi-person conversations for testing; see the comments at the top of the file.
+
+## Privacy
+
+See [PRIVACY.md](PRIVACY.md). Support: [SUPPORT.md](SUPPORT.md).
+
+## License
+
+MIT

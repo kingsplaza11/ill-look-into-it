@@ -13,25 +13,32 @@ const normalizeComment = (c) => ({
   text: adfToText(c.body),
 });
 
-// Per-invocation cache of accountId -> IANA time zone.
-const tzCache = new Map();
+// Per-invocation cache of accountId -> { displayName, timeZone }.
+const userCache = new Map();
 
-/** The user's Jira time zone (e.g. "Africa/Lagos"), or null if Jira won't say. */
-export async function fetchUserTimeZone(accountId) {
-  if (!accountId) return null;
-  if (tzCache.has(accountId)) return tzCache.get(accountId);
-  let tz = null;
+/** A user's display name and Jira time zone. Works for Confluence authors too (same Atlassian account). */
+export async function fetchUser(accountId) {
+  if (!accountId) return { displayName: null, timeZone: null };
+  if (userCache.has(accountId)) return userCache.get(accountId);
+  let user = { displayName: null, timeZone: null };
   try {
     const res = await api
       .asApp()
       .requestJira(route`/rest/api/3/user?accountId=${accountId}`, { headers: { Accept: 'application/json' } });
-    if (res.ok) tz = (await res.json()).timeZone || null;
-    else console.warn(`[ILLI] user lookup ${accountId} failed: ${res.status}`);
+    if (res.ok) {
+      const u = await res.json();
+      user = { displayName: u.displayName || null, timeZone: u.timeZone || null };
+    } else console.warn(`[ILLI] user lookup ${accountId} failed: ${res.status}`);
   } catch (e) {
     console.warn('[ILLI] user lookup error', e);
   }
-  tzCache.set(accountId, tz);
-  return tz;
+  userCache.set(accountId, user);
+  return user;
+}
+
+/** The user's Jira time zone (e.g. "Africa/Lagos"), or null if Jira won't say. */
+export async function fetchUserTimeZone(accountId) {
+  return (await fetchUser(accountId)).timeZone;
 }
 
 /** Fill in author.timeZone from the user API when the comment payload didn't include it. */

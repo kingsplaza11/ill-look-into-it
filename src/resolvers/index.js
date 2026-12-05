@@ -4,6 +4,7 @@ import { processComment, forDisplay } from '../process.js';
 import { store } from '../store.js';
 import { computeLedger } from '../ledger.js';
 import { runNudges } from '../notify.js';
+import { pageIssueId, fetchPage, fetchPageComments } from '../confluence.js';
 
 const resolver = new Resolver();
 
@@ -127,6 +128,33 @@ resolver.define('scanRecent', async ({ payload, context }) => {
 resolver.define('dismissReminder', async ({ payload, context }) => {
   await store.deleteReminder(context.accountId, payload?.promiseId);
   return ledgerFor(context.accountId);
+});
+
+// ---- Confluence page byline ----
+const pageIdFromContext = (context) => String(context.extension?.content?.id || '');
+
+resolver.define('getPagePromises', async ({ context }) => {
+  const pageId = pageIdFromContext(context);
+  return forDisplay(await store.listIssuePromises(pageIssueId(pageId)));
+});
+
+resolver.define('pageSetStatus', async ({ payload, context }) => {
+  const id = pageIssueId(pageIdFromContext(context));
+  await updateStatus(payload?.id, payload?.status, context.accountId, id);
+  return forDisplay(await store.listIssuePromises(id));
+});
+
+resolver.define('scanPage', async ({ context }) => {
+  const pageId = pageIdFromContext(context);
+  const [page, comments] = await Promise.all([fetchPage(pageId), fetchPageComments(pageId)]);
+  let created = 0;
+  let kept = 0;
+  for (const comment of comments) {
+    const r = await processComment({ issue: page, comment, text: comment.text, store });
+    created += r.created.length;
+    kept += r.kept.length;
+  }
+  return { scanned: comments.length, created, kept, promises: forDisplay(await store.listIssuePromises(page.id)) };
 });
 
 // Reminder emails on/off for the current user.

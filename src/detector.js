@@ -1,10 +1,10 @@
 /**
  * "I'll Look Into It" — commitment detector.
- *
+ 
  * Finds casual promises in comment text ("I'll check", "let me look into it",
  * "will follow up by Friday") and estimates when they're due. Also detects
  * when a later comment from the same person likely fulfils a promise.
- *
+ 
  * Pure JavaScript, no Forge dependencies, so it can be unit-tested anywhere.
  */
 

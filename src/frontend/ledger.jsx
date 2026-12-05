@@ -24,7 +24,7 @@ import ForgeReconciler, {
   useProductContext,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { STATUS, describeDue, looksDone, LOOKS_DONE_HINT } from './shared';
+import { STATUS, describeDue, looksDone, LOOKS_DONE_HINT, whereHref, whereLabel } from './shared';
 
 const tileStyle = xcss({
   backgroundColor: 'color.background.neutral',
@@ -51,8 +51,8 @@ const PROMISE_HEAD = {
   cells: [
     { key: 'status', content: 'Status', width: 9 },
     { key: 'who', content: 'Who', width: 15 },
-    { key: 'promise', content: 'Promise', width: 32 },
-    { key: 'issue', content: 'Issue', width: 9 },
+    { key: 'promise', content: 'Promise', width: 30 },
+    { key: 'issue', content: 'Where', width: 11 },
     { key: 'due', content: 'Due', width: 18 },
     { key: 'actions', content: '', width: 17 },
   ],
@@ -75,7 +75,7 @@ function promiseRows(list, { viewerTz, onStatus, busy, showWho = true }) {
         },
         { key: 'who', content: showWho && p.authorId ? <User accountId={p.authorId} /> : <Text>{p.authorName}</Text> },
         { key: 'promise', content: <Text><Em>“{p.sentence}”</Em></Text> },
-        { key: 'issue', content: <Link href={`/browse/${p.issueKey}`}>{p.issueKey}</Link> },
+        { key: 'issue', content: <Link href={whereHref(p)}>{whereLabel(p)}</Link> },
         {
           key: 'due',
           content: (
@@ -248,7 +248,7 @@ const App = () => {
             {ledger.reminders.map((r) => (
               <Inline key={r.promiseId} space="space.100" alignBlock="center" shouldWrap>
                 <Text>
-                  On <Link href={`/browse/${r.promise.issueKey}`}>{r.promise.issueKey}</Link> you said <Em>“{r.promise.sentence.replace(/[.!]+$/, '')}”</Em>.{' '}
+                  On <Link href={whereHref(r.promise)}>{whereLabel(r.promise)}</Link> you said <Em>“{r.promise.sentence.replace(/[.!]+$/, '')}”</Em>.{' '}
                   {describeDue(r.promise, viewerTz)}.
                 </Text>
                 <Button spacing="compact" appearance="primary" isDisabled={busy} onClick={() => onStatus(r.promiseId, 'kept')}>
