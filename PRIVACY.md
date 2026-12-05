@@ -32,8 +32,8 @@ Promises are visible to users of your site who can use the app, in the issue pan
 
 ## Retention and deletion
 
-Anyone can mark a promise "Not a promise". Data is stored in Forge storage for your site and is removed in line with Atlassian's Forge data-retention policies when the app is uninstalled. To request deletion of specific data, contact us below.
+Anyone can mark a promise "Not a promise". Data is stored in Forge storage for your site and is removed in line with Atlassian's Forge data-retention policies when the app is uninstalled. Once a week the app reports the accounts it stores data for through Atlassian's Personal Data Reporting API. When an Atlassian account is closed, all promises, reminders and settings for that account are erased. When a profile changes, the stored name and time zone are refreshed. To request deletion of specific data, contact us below.
 
 ## Contact
 
-Questions or deletion requests: **emahdubem@gmail.com**
+Questions or deletion requests: **[your support email]**

@@ -63,9 +63,17 @@ export const deleteReminder = (accountId, promiseId) => kvs.delete(`reminder:${a
 
 export const getPromise = (id) => kvs.get(id);
 export const savePromise = (promise) => kvs.set(promise.id, promise);
+export const deletePromise = (id) => kvs.delete(id);
+
+/** Remove every non-promise record keyed by this account (closed accounts). */
+export async function eraseAccount(accountId) {
+  await kvs.delete(`optin:${accountId}`);
+  await kvs.delete(`nudgeoff:${accountId}`);
+  for (const r of await listByPrefix(`reminder:${accountId}:`)) await kvs.delete(r.key);
+}
 
 export const store = {
-  keyFor, listIssuePromises, listAllPromises, getPromise, savePromise,
+  keyFor, listIssuePromises, listAllPromises, getPromise, savePromise, deletePromise,
   listOptIns, setOptIn, listNudgeOptOuts, setNudgesOn,
-  listReminders, saveReminder, deleteReminder,
+  listReminders, saveReminder, deleteReminder, eraseAccount,
 };

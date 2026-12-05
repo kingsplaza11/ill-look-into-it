@@ -47,6 +47,9 @@ modules:
     - key: illi-hourly-nudges
       function: nudge
       interval: hour
+    - key: illi-weekly-privacy-report
+      function: privacy-report
+      interval: week
   function:
     - key: resolver
       handler: index.handler
@@ -54,6 +57,8 @@ modules:
       handler: index.onComment
     - key: nudge
       handler: index.nudge
+    - key: privacy-report
+      handler: index.privacyReport
     - key: on-confluence-comment
       handler: index.onConfluenceComment
 resources:
@@ -68,6 +73,7 @@ permissions:
     - read:jira-work
     - read:jira-user
     - storage:app
+    - report:personal-data
     - send:notification:jira
     - read:confluence-content.all
     - read:confluence-content.summary
@@ -79,4 +85,3 @@ app:
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/567c5092-c8b8-45e9-8a48-96c05cfa8c12
-  
