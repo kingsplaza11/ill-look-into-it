@@ -217,7 +217,7 @@ const App = () => {
   const current = data.product; // 'jira' or 'confluence': the product you're in
   const other = current === 'jira' ? 'confluence' : 'jira';
   const productName = (p) => (p === 'confluence' ? 'Confluence' : 'Jira');
-  const otherUrl = otherLedgerUrl(context, other, data.links);
+  const otherUrl = data.links?.crossProduct === false ? null : otherLedgerUrl(context, other, data.links);
 
   const onStatus = (id, status) => run('ledgerSetStatus', { id, status });
 

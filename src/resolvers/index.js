@@ -28,7 +28,7 @@ resolver.define('setStatus', async ({ payload, context }) => {
   return forDisplay(await store.listIssuePromises(issue.id));
 });
 
-// ---- Promise Ledger (General page) ----
+// ---- Promise Ledger (global page) ----
 // The Ledger runs in Jira and in Confluence.
 const productOf = (context) => (String(context?.extension?.type || '').startsWith('confluence') ? 'confluence' : 'jira');
 
@@ -57,7 +57,12 @@ async function ledgerFor(context, extra = {}) {
   return {
     ...(await ownView(context, productOf(context))),
     // Used by the page to link to the other product's Ledger.
-    links: { localId: context.localId || null, environmentId: context.environmentId || context.installContext?.environmentId || null },
+    links: {
+      localId: context.localId || null,
+      environmentId: context.environmentId || context.installContext?.environmentId || null,
+      // The Marketplace build is Jira-only: `forge variables set ILLI_SINGLE_PRODUCT true` hides the cross-product link.
+      crossProduct: process.env.ILLI_SINGLE_PRODUCT !== 'true',
+    },
     ...extra,
   };
 }

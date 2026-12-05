@@ -1,0 +1,51 @@
+modules:
+  jira:issuePanel:
+    - key: ill-look-into-it-hello-world-issue-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: I'll Look Into It
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  jira:globalPage:
+    - key: illi-promise-ledger
+      resource: ledger
+      resolver:
+        function: resolver
+      render: native
+      title: Promise Ledger
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  trigger:
+    - key: illi-comment-trigger
+      function: on-comment
+      events:
+        - avi:jira:commented:issue
+        - avi:jira:updated:comment
+  scheduledTrigger:
+    - key: illi-hourly-nudges
+      function: nudge
+      interval: hour
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: on-comment
+      handler: index.onComment
+    - key: nudge
+      handler: index.nudge
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+  - key: ledger
+    path: src/frontend/ledger.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+    - storage:app
+    - send:notification:jira
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/REPLACED-BY-FORGE-REGISTER
