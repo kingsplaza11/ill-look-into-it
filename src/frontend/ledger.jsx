@@ -158,7 +158,7 @@ const APP_ID = '567c5092-c8b8-45e9-8a48-96c05cfa8c12';
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
 /**
- * Address of the other product's Promise Ledger on this site. Both Ledgers are
+ * Address of the other products Promise Ledger on this site. Both Ledgers are
  * modules of this app; their URLs need the app id and environment id:
  *   Jira:       /jira/apps/<appId>/<envId>
  *   Confluence: /wiki/apps/<appId>/<envId>/promise-ledger

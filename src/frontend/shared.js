@@ -1,5 +1,3 @@
-/** Display helpers shared by the issue panel and the Promise Ledger. */
-
 export const STATUS = {
   overdue: { label: 'Overdue', appearance: 'removed' },
   'due-soon': { label: 'Due soon', appearance: 'moved' },

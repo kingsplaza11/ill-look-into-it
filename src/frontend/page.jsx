@@ -1,7 +1,3 @@
-/**
- * Confluence page byline: "Promises" opens this popup listing the promises
- * made in this page's comments, with the same Kept / Not a promise actions.
- */
 import React, { useEffect, useState, useCallback } from 'react';
 import ForgeReconciler, {
   Stack,

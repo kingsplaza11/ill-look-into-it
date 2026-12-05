@@ -28,7 +28,7 @@ resolver.define('setStatus', async ({ payload, context }) => {
   return forDisplay(await store.listIssuePromises(issue.id));
 });
 
-// ---- Promise Ledger (global page) ----
+// ---- Promise Ledger (General page) ----
 // The Ledger runs in Jira and in Confluence.
 const productOf = (context) => (String(context?.extension?.type || '').startsWith('confluence') ? 'confluence' : 'jira');
 

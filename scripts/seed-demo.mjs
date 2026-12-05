@@ -1,24 +1,3 @@
-#!/usr/bin/env node
-/**
- * Demo seed: posts realistic team conversations as Jira comments, so the
- * app's real comment trigger picks them up. Nothing is faked in storage;
- * every promise in the Ledger comes from a real comment.
- *
- * Usage (from the project folder, on your Mac):
- *   cp scripts/people.example.json scripts/people.json   # then fill in tokens
- *   node scripts/seed-demo.mjs --dry-run                 # print the plan
- *   node scripts/seed-demo.mjs                           # post the comments
- *
- * Options:
- *   --issues PLAT-22,PLAT-23,...  issues to use (default: the ones below)
- *   --only 1,3                    run only these scenarios (1-based)
- *   --delay 4                     seconds between comments (default 4)
- *
- * Each person in people.json needs an Atlassian account that can comment on
- * the site, and an API token from id.atlassian.com → Security → API tokens.
- * With one person, all comments come from you; with 2–4 the Ledger and
- * leaderboard show a real team.
- */
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -35,14 +14,7 @@ const DRY = flag('dry-run');
 const DELAY = Number(opt('delay', 4)) * 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// ---------------------------------------------------------------------------
-// Scenarios. Roles A–D map onto the people in people.json (wrapping around if
-// there are fewer people). Each scenario plays out on one issue.
-//
-// Deadlines are written relative to the day you seed. Seed about a week
-// before recording: the "today/tomorrow" promises that aren't followed up
-// will be genuinely overdue by then, and "next week" ones will be due soon.
-// ---------------------------------------------------------------------------
+
 const SCENARIOS = [
   {
     title: 'Connector 502s: promise made, then kept automatically',
@@ -176,8 +148,6 @@ async function main() {
         process.exit(1);
       }
       posted += 1;
-      // Give the app's trigger time to process before the next comment, so
-      // "kept" follow-ups land after the promise they close.
       await sleep(DELAY);
     }
   }
