@@ -15,6 +15,15 @@ modules:
       render: native
       title: Promise Ledger
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  confluence:globalPage:
+    - key: illi-promise-ledger-confluence
+      resource: ledger
+      resolver:
+        function: resolver
+      render: native
+      title: Promise Ledger
+      route: promise-ledger
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   confluence:contentBylineItem:
     - key: illi-page-promises
       resource: page
@@ -56,12 +65,12 @@ resources:
     path: src/frontend/page.jsx
 permissions:
   scopes:
-    - read:confluence-content.summary
     - read:jira-work
     - read:jira-user
     - storage:app
     - send:notification:jira
     - read:confluence-content.all
+    - read:confluence-content.summary
     - read:comment:confluence
     - read:page:confluence
 app:
@@ -70,3 +79,4 @@ app:
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/567c5092-c8b8-45e9-8a48-96c05cfa8c12
+  

@@ -51,6 +51,7 @@ export async function processComment({ issue, comment, text, store }) {
     const id = store.keyFor(issue.id, comment.id, i);
     const prev = existing.find((e) => e.id === id);
     if (prev && prev.status !== 'open') continue; // never undo a kept/dismissed decision
+    if (prev && prev.sentence === found[i].sentence && prev.due === found[i].due) continue; // unchanged: no write
 
     const promise = {
       id,
@@ -81,4 +82,27 @@ export function forDisplay(promises, now = new Date()) {
       (a, b) =>
         order[a.displayStatus] - order[b.displayStatus] || new Date(a.due) - new Date(b.due)
     );
+}
+
+/**
+ * Wraps a store so each issue's promises are read from storage once per run
+ * (scans process many comments per issue; re-reading for each was slow).
+ */
+export function withIssueCache(store) {
+  const cache = new Map();
+  return {
+    ...store,
+    async listIssuePromises(issueId) {
+      if (!cache.has(issueId)) cache.set(issueId, await store.listIssuePromises(issueId));
+      return cache.get(issueId).map((p) => ({ ...p }));
+    },
+    async savePromise(promise) {
+      await store.savePromise(promise);
+      const list = cache.get(promise.issueId);
+      if (!list) return;
+      const i = list.findIndex((p) => p.id === promise.id);
+      if (i >= 0) list[i] = promise;
+      else list.push(promise);
+    },
+  };
 }

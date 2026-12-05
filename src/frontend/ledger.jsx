@@ -23,7 +23,7 @@ import ForgeReconciler, {
   xcss,
   useProductContext,
 } from '@forge/react';
-import { invoke } from '@forge/bridge';
+import { invoke, router } from '@forge/bridge';
 import { STATUS, describeDue, looksDone, LOOKS_DONE_HINT, whereHref, whereLabel } from './shared';
 
 const tileStyle = xcss({
@@ -153,11 +153,37 @@ function describeNudgeResult(r) {
   return msg;
 }
 
+// This app's id (from manifest.yml → app.id). Used only as a fallback below.
+const APP_ID = '567c5092-c8b8-45e9-8a48-96c05cfa8c12';
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
+/**
+ * Address of the other product's Promise Ledger on this site. Both Ledgers are
+ * modules of this app; their URLs need the app id and environment id:
+ *   Jira:       /jira/apps/<appId>/<envId>
+ *   Confluence: /wiki/apps/<appId>/<envId>/promise-ledger
+ * Jira's module id contains both ("…extension/<appId>/<envId>/static/…");
+ * Confluence formats it differently, so fall back to the environment id the
+ * page context provides, with the app id from the manifest.
+ */
+function otherLedgerUrl(context, other, links = {}) {
+  const ids =
+    String(context?.localId || '').match(new RegExp(`(${UUID})/(${UUID})`, 'i')) ||
+    String(links.localId || '').match(new RegExp(`(${UUID})/(${UUID})`, 'i'));
+  const appId = ids ? ids[1] : APP_ID;
+  const envId = ids ? ids[2] : context?.environmentId || context?.extension?.environmentId || links.environmentId;
+  if (!envId) {
+    console.warn('[ILLI] could not work out the other Ledger URL', JSON.stringify(context || {}).slice(0, 500));
+    return null;
+  }
+  return other === 'confluence' ? `/wiki/apps/${appId}/${envId}/promise-ledger` : `/jira/apps/${appId}/${envId}`;
+}
+
 // ---------- Page ----------
 const App = () => {
   const context = useProductContext();
   const viewerTz = context?.timezone || 'UTC';
-  const [ledger, setLedger] = useState(null);
+  const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [scan, setScan] = useState(null);
@@ -166,7 +192,7 @@ const App = () => {
     setBusy(true);
     setError(null);
     try {
-      setLedger(await invoke(fn, payload));
+      setData(await invoke(fn, payload));
     } catch (e) {
       setError(String(e?.message || e));
     } finally {
@@ -178,14 +204,20 @@ const App = () => {
     run('getLedger');
   }, [run]);
 
-  if (!ledger && !error) return <Spinner label="Loading the Promise Ledger" />;
-  if (!ledger) {
+  if (!data && !error) return <Spinner label="Loading the Promise Ledger" />;
+  if (!data) {
     return (
       <SectionMessage appearance="error" title="Couldn't load the Promise Ledger">
         <Text>{error}</Text>
       </SectionMessage>
     );
   }
+
+  const ledger = data;
+  const current = data.product; // 'jira' or 'confluence': the product you're in
+  const other = current === 'jira' ? 'confluence' : 'jira';
+  const productName = (p) => (p === 'confluence' ? 'Confluence' : 'Jira');
+  const otherUrl = otherLedgerUrl(context, other, data.links);
 
   const onStatus = (id, status) => run('ledgerSetStatus', { id, status });
 
@@ -197,14 +229,14 @@ const App = () => {
     setScan({ ...totals });
     try {
       let token = null;
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 100; i++) {
         const r = await invoke('scanRecent', { days: 30, token });
         totals.issues += r.issues;
         totals.comments += r.comments;
         totals.created += r.created;
         totals.kept += r.kept;
         if (r.done) {
-          setLedger(r.ledger);
+          setData(r.ledger);
           totals.running = false;
           break;
         }
@@ -214,7 +246,7 @@ const App = () => {
       if (totals.running) {
         totals.running = false;
         totals.capped = true;
-        setLedger(await invoke('getLedger'));
+        setData(await invoke('getLedger'));
       }
       setScan({ ...totals });
     } catch (e) {
@@ -225,22 +257,24 @@ const App = () => {
     }
   };
   const tableProps = { viewerTz, onStatus, busy };
-  const { stats, myStats } = ledger;
+  const stats = ledger.stats;
+  const myStats = ledger.myStats;
 
   return (
     <Stack space="space.300">
-      <Stack space="space.100">
-        <Text>
-          Every “I'll look into it” across your Jira, tracked until it's done. Promises are found automatically in comments;
-          nobody has to log anything.
-        </Text>
-      </Stack>
+      <Text>
+        Every “I'll look into it” across your Jira issues and Confluence pages, tracked until it's done. Promises are found
+        automatically in comments; nobody has to log anything.
+      </Text>
 
-      {error && (
-        <SectionMessage appearance="error" title="Something went wrong">
-          <Text>{error}</Text>
-        </SectionMessage>
-      )}
+      <Inline space="space.100" alignBlock="center">
+        <Button appearance="primary">{`${productName(current)} promises (${stats.open} open)`}</Button>
+        {otherUrl && (
+          <Button appearance="default" isDisabled={busy} onClick={() => router.navigate(otherUrl)}>
+            {`${productName(other)} promises ↗`}
+          </Button>
+        )}
+      </Inline>
 
       {ledger.reminders?.length > 0 && (
         <SectionMessage appearance="warning" title={`🔔 Reminders for you (${ledger.reminders.length})`}>
@@ -270,7 +304,16 @@ const App = () => {
         <StatTile value={stats.keptRate === null ? '–' : `${stats.keptRate}%`} label="Team kept rate" />
       </Inline>
 
-      {stats.open + stats.kept === 0 && !scan && (
+      {stats.open + stats.kept === 0 && !scan && current === 'confluence' && (
+        <SectionMessage appearance="discovery" title="Welcome! No page promises yet">
+          <Text>
+            New page comments are tracked automatically. To pick up older ones, open a page, click Promises under its title, then
+            Scan existing comments.
+          </Text>
+        </SectionMessage>
+      )}
+
+      {stats.open + stats.kept === 0 && !scan && current === 'jira' && (
         <SectionMessage appearance="discovery" title="Welcome! Let's find the promises your team has already made">
           <Stack space="space.100">
             <Text>
@@ -289,7 +332,7 @@ const App = () => {
         <SectionMessage appearance={scan.running ? 'information' : 'success'}>
           <Text>
             {scan.running ? 'Scanning… ' : 'Scan complete: '}
-            {`${scan.issues} issues, ${scan.comments} comments checked, ${scan.created} promises found, ${scan.kept} already kept.`}
+            {`${scan.issues} issues, ${scan.comments} comments checked, ${scan.created} new promises found, ${scan.kept} already kept.`}
             {scan.capped ? ' Stopped after 400 issues; run it again to continue.' : ''}
           </Text>
         </SectionMessage>
@@ -311,10 +354,10 @@ const App = () => {
                 <Strong>{myStats.overdue}</Strong> overdue
                 {myStats.keptRate === null ? '.' : <>. Kept rate <Strong>{`${myStats.keptRate}%`}</Strong>.</>}
               </Text>
-              {ledger.mine.some(looksDone) && (
+              {(ledger.mine || []).some(looksDone) && (
                 <SectionMessage appearance="discovery">
                   <Text>
-                    {`${ledger.mine.filter(looksDone).length} of your promises look done: you posted a follow-up, but it wasn't clear which promise it was about. Confirm the ones you finished.`}
+                    {`${(ledger.mine || []).filter(looksDone).length} of your promises look done: you posted a follow-up, but it wasn't clear which promise it was about. Confirm the ones you finished.`}
                   </Text>
                 </SectionMessage>
               )}
@@ -323,7 +366,7 @@ const App = () => {
                 <Label labelFor="nudges">Remind me privately about my promises (max 3 each, working hours only)</Label>
               </Inline>
               <PromiseTable
-                list={ledger.mine}
+                list={ledger.mine || []}
                 empty="You haven't made any promises yet. Comment “I'll look into it” on an issue and it shows up here."
                 {...tableProps}
               />
@@ -338,21 +381,21 @@ const App = () => {
                 <Button spacing="compact" isDisabled={busy} onClick={() => run('runNudgesNow')}>
                   Send due reminders now
                 </Button>
-                <Text>Reminders also go out automatically every hour, during each person's working hours, in Jira and by email.</Text>
+                <Text>Reminders also go out automatically every hour, during each person's working hours.</Text>
               </Inline>
-              {ledger.nudgeResult && (
-                <SectionMessage appearance={ledger.nudgeResult.emailFailed ? 'warning' : 'success'}>
-                  <Text>{describeNudgeResult(ledger.nudgeResult)}</Text>
+              {data.nudgeResult && (
+                <SectionMessage appearance={data.nudgeResult.emailFailed ? 'warning' : 'success'}>
+                  <Text>{describeNudgeResult(data.nudgeResult)}</Text>
                 </SectionMessage>
               )}
-              <PromiseTable list={ledger.overdue} empty="Nothing overdue. Every promise is on track. 🎉" {...tableProps} />
+              <PromiseTable list={ledger.overdue || []} empty="Nothing overdue. Every promise is on track. 🎉" {...tableProps} />
             </Stack>
           </Box>
         </TabPanel>
 
         <TabPanel>
           <Box xcss={panelStyle}>
-            <PromiseTable list={ledger.everyone} empty="No open promises right now." {...tableProps} />
+            <PromiseTable list={ledger.everyone || []} empty="No open promises right now." {...tableProps} />
           </Box>
         </TabPanel>
 
@@ -373,7 +416,7 @@ const App = () => {
               </SectionMessage>
               <DynamicTable
                 head={LEADER_HEAD}
-                rows={leaderRows(ledger.leaderboard)}
+                rows={leaderRows(ledger.leaderboard || [])}
                 emptyView="Nobody has joined the leaderboard yet. Flip the switch above to be the first."
               />
             </Stack>
@@ -385,9 +428,11 @@ const App = () => {
         <Button spacing="compact" isDisabled={busy} onClick={() => run('getLedger')}>
           {busy ? 'Working…' : 'Refresh'}
         </Button>
-        <Button spacing="compact" isDisabled={busy} onClick={scanRecent}>
-          Scan last 30 days of comments
-        </Button>
+        {current === 'jira' && (
+          <Button spacing="compact" isDisabled={busy} onClick={scanRecent}>
+            Scan last 30 days of comments
+          </Button>
+        )}
       </Inline>
     </Stack>
   );

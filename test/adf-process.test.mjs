@@ -109,3 +109,23 @@ test('Confluence promises carry their source and page link', async () => {
   assert.equal(r.created[0].url, '/wiki/spaces/ENG/pages/98765/Q1+launch+plan');
   assert.equal(r.created[0].issueKey, 'Q1 launch plan');
 });
+
+test('rescanning unchanged comments writes nothing; the cache reads each issue once', async () => {
+  const { withIssueCache } = await import('../src/process.js');
+  const base = memoryStore();
+  let reads = 0, writes = 0;
+  const counting = { ...base,
+    listIssuePromises: async (i) => { reads++; return base.listIssuePromises(i); },
+    savePromise: async (v) => { writes++; return base.savePromise(v); } };
+  const comments = [
+    { id: '1', created: '2026-12-02T10:00:00Z', author: mitch, text: "I'll fix the build tomorrow." },
+    { id: '2', created: '2026-12-02T11:00:00Z', author: alana, text: 'Thanks!' },
+    { id: '3', created: '2026-12-02T12:00:00Z', author: alana, text: "I'll review it by Friday." },
+  ];
+  const scan = async () => { const s = withIssueCache(counting); for (const c of comments) await processComment({ issue, store: s, comment: c, text: c.text }); };
+  await scan();
+  assert.equal(reads, 1);
+  assert.equal(writes, 2);
+  await scan();                       // second scan: nothing changed
+  assert.equal(writes, 2);
+});

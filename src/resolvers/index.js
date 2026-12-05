@@ -1,10 +1,11 @@
 import Resolver from '@forge/resolver';
 import { fetchAllComments, searchRecentIssues, commentsForIssue } from '../jira.js';
-import { processComment, forDisplay } from '../process.js';
+import { processComment, forDisplay, withIssueCache } from '../process.js';
 import { store } from '../store.js';
 import { computeLedger } from '../ledger.js';
 import { runNudges } from '../notify.js';
 import { pageIssueId, fetchPage, fetchPageComments } from '../confluence.js';
+import { updateStatus } from '../status.js';
 
 const resolver = new Resolver();
 
@@ -20,21 +21,6 @@ resolver.define('getPromises', async ({ context }) => {
   return forDisplay(promises);
 });
 
-// Manual correction: kept / dismissed ("not a promise") / open.
-async function updateStatus(id, status, accountId, issueId) {
-  if (!['kept', 'dismissed', 'open'].includes(status)) throw new Error('Invalid status');
-  const promise = await store.getPromise(id);
-  if (!promise || (issueId && promise.issueId !== issueId)) throw new Error('Promise not found');
-  const { suggestedKept, ...rest } = promise; // a manual decision settles any "Looks done?" flag
-  await store.savePromise({
-    ...rest,
-    status,
-    keptAt: status === 'kept' ? new Date().toISOString() : undefined,
-    keptHow: status === 'kept' ? 'manual' : undefined,
-    updatedBy: accountId,
-  });
-}
-
 // From the issue panel: returns that issue's promises.
 resolver.define('setStatus', async ({ payload, context }) => {
   const issue = issueFromContext(context);
@@ -43,7 +29,12 @@ resolver.define('setStatus', async ({ payload, context }) => {
 });
 
 // ---- Promise Ledger (global page) ----
-async function ledgerFor(accountId, extra = {}) {
+// The Ledger runs in Jira and in Confluence.
+const productOf = (context) => (String(context?.extension?.type || '').startsWith('confluence') ? 'confluence' : 'jira');
+
+/** This product's Ledger, from its own storage (with reminders and settings). */
+async function ownView(context, product) {
+  const accountId = context.accountId;
   const [promises, optIns, optOuts, reminders] = await Promise.all([
     store.listAllPromises(),
     store.listOptIns(),
@@ -53,34 +44,46 @@ async function ledgerFor(accountId, extra = {}) {
   const ledger = computeLedger(promises, { me: accountId, optIns });
   // Only remind about promises that are still open.
   const byId = new Map(ledger.mine.map((p) => [p.id, p]));
-  const myReminders = reminders
+  const reminderList = reminders
     .map((r) => ({ ...r, promise: byId.get(r.promiseId) }))
     .filter((r) => r.promise && r.promise.status === 'open')
     .sort((a, b) => new Date(a.promise.due) - new Date(b.promise.due));
-  return { ...ledger, reminders: myReminders, nudgesOn: !optOuts[accountId], ...extra };
+  return { ...ledger, product, reminders: reminderList, nudgesOn: !optOuts[accountId] };
 }
 
-resolver.define('getLedger', async ({ context }) => ledgerFor(context.accountId));
+// Forge keeps each product's data separate, so each Ledger shows its own
+// product's promises and links to the other product's Ledger.
+async function ledgerFor(context, extra = {}) {
+  return {
+    ...(await ownView(context, productOf(context))),
+    // Used by the page to link to the other product's Ledger.
+    links: { localId: context.localId || null, environmentId: context.environmentId || context.installContext?.environmentId || null },
+    ...extra,
+  };
+}
+
+resolver.define('getLedger', async ({ context }) => ledgerFor(context));
 
 resolver.define('ledgerSetStatus', async ({ payload, context }) => {
   await updateStatus(payload?.id, payload?.status, context.accountId);
-  return ledgerFor(context.accountId);
+  return ledgerFor(context);
 });
 
 // Each person decides for themselves whether they appear on the leaderboard.
 resolver.define('setOptIn', async ({ payload, context }) => {
   await store.setOptIn(context.accountId, Boolean(payload?.on));
-  return ledgerFor(context.accountId);
+  return ledgerFor(context);
 });
 
 // Backfill: run the detector over comments that existed before the app was installed.
 resolver.define('scanIssue', async ({ context }) => {
   const issue = issueFromContext(context);
   const comments = await fetchAllComments(issue.id);
+  const cached = withIssueCache(store);
   let created = 0;
   let kept = 0;
   for (const comment of comments) {
-    const r = await processComment({ issue, comment, text: comment.text, store });
+    const r = await processComment({ issue, comment, text: comment.text, store: cached });
     created += r.created.length;
     kept += r.kept.length;
   }
@@ -99,14 +102,15 @@ resolver.define('scanIssue', async ({ context }) => {
 // returned token until done.
 resolver.define('scanRecent', async ({ payload, context }) => {
   const days = Math.min(Math.max(parseInt(payload?.days ?? 30, 10) || 30, 1), 365);
-  const { issues, nextPageToken } = await searchRecentIssues(days, payload?.token || null, 10);
+  const { issues, nextPageToken } = await searchRecentIssues(days, payload?.token || null, 4);
+  const cached = withIssueCache(store);
   let comments = 0;
   let created = 0;
   let kept = 0;
   for (const i of issues) {
     const issue = { id: i.id, key: i.key };
     for (const comment of await commentsForIssue(i)) {
-      const r = await processComment({ issue, comment, text: comment.text, store });
+      const r = await processComment({ issue, comment, text: comment.text, store: cached });
       comments += 1;
       created += r.created.length;
       kept += r.kept.length;
@@ -121,13 +125,13 @@ resolver.define('scanRecent', async ({ payload, context }) => {
     comments,
     created,
     kept,
-    ledger: done ? await ledgerFor(context.accountId) : null,
+    ledger: done ? await ledgerFor(context) : null,
   };
 });
 
 resolver.define('dismissReminder', async ({ payload, context }) => {
   await store.deleteReminder(context.accountId, payload?.promiseId);
-  return ledgerFor(context.accountId);
+  return ledgerFor(context);
 });
 
 // ---- Confluence page byline ----
@@ -147,10 +151,11 @@ resolver.define('pageSetStatus', async ({ payload, context }) => {
 resolver.define('scanPage', async ({ context }) => {
   const pageId = pageIdFromContext(context);
   const [page, comments] = await Promise.all([fetchPage(pageId), fetchPageComments(pageId)]);
+  const cached = withIssueCache(store);
   let created = 0;
   let kept = 0;
   for (const comment of comments) {
-    const r = await processComment({ issue: page, comment, text: comment.text, store });
+    const r = await processComment({ issue: page, comment, text: comment.text, store: cached });
     created += r.created.length;
     kept += r.kept.length;
   }
@@ -160,14 +165,14 @@ resolver.define('scanPage', async ({ context }) => {
 // Reminder emails on/off for the current user.
 resolver.define('setNudgesOn', async ({ payload, context }) => {
   await store.setNudgesOn(context.accountId, Boolean(payload?.on));
-  return ledgerFor(context.accountId);
+  return ledgerFor(context);
 });
 
 // "Send due reminders now": same rules as the hourly job, minus the working-hours
 // check, so you don't have to wait for the top of the hour (handy for demos).
 resolver.define('runNudgesNow', async ({ context }) => {
   const result = await runNudges({ force: true });
-  return ledgerFor(context.accountId, { nudgeResult: result });
+  return ledgerFor(context, { nudgeResult: result });
 });
 
 export const handler = resolver.getDefinitions();

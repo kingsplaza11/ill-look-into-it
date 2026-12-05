@@ -15,7 +15,7 @@ Built on Atlassian Forge for **Codegeist 2026**. Runs entirely on Atlassian: no 
 - **Closes promises by itself.** When the same person follows up with "Dashboard updated" or "Fixed in PR #142", the matching promise is marked kept. If a vague "Fixed!" could refer to several promises, it doesn't guess: they're flagged **Looks done?** for a one-click confirm.
 - **Ignores what isn't a promise.** Questions ("Should I look into it?"), refusals, past tense ("I looked into it"), quoted replies and code blocks.
 - **Issue panel** on every Jira issue and a **Promises** byline on every Confluence page, with Mark kept / Not a promise / Reopen.
-- **Promise Ledger** (Apps → Promise Ledger): My promises, Overdue, Everyone, and an **opt-in** kept-rate leaderboard.
+- **Promise Ledger** in both Jira and Confluence (Apps → Promise Ledger): My promises, Overdue, Everyone, and an **opt-in** kept-rate leaderboard. A **Jira promises / Confluence promises** switch at the top (the product you're in comes first) jumps to the other product's Ledger. Forge isolates each product's app data, so each Ledger owns its product's promises.
 - **Private reminders.** Hourly, at most three per promise (due soon, overdue, three days overdue), only during the person's working hours (Mon–Fri 09:00–17:59 local). Delivered in Jira, plus email when the site sends mail. Anyone can switch them off.
 - **Scan the last 30 days** to pick up promises made before the app was installed.
 
@@ -31,7 +31,7 @@ The leaderboard is opt-in and shows how many people prefer to stay private. Remi
 | Jira comment trigger | `trigger` on `avi:jira:commented:issue`, `avi:jira:updated:comment` | `src/triggers/comment.js` |
 | Confluence comment trigger | `trigger` on `avi:confluence:created:comment`, `avi:confluence:updated:comment` | `src/triggers/confluenceComment.js` |
 | Issue panel | `jira:issuePanel` (UI Kit) | `src/frontend/index.jsx` |
-| Promise Ledger | `jira:globalPage` (UI Kit) | `src/frontend/ledger.jsx`, `src/ledger.js` |
+| Promise Ledger | `jira:globalPage` + `confluence:globalPage` (UI Kit) | `src/frontend/ledger.jsx`, `src/ledger.js` |
 | Confluence page byline | `confluence:contentBylineItem` (UI Kit) | `src/frontend/page.jsx` |
 | Hourly reminders | `scheduledTrigger` | `src/nudges.js`, `src/notify.js` |
 | Storage | Forge Key-Value Store | `src/store.js` |
